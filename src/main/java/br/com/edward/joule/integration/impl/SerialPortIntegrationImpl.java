@@ -89,7 +89,12 @@ public class SerialPortIntegrationImpl implements SerialPortIntegration {
             return false;
         }
         try {
-            return Objects.nonNull(this.trocar(this.getSerialPort(), comando(op, endereco, valor), 1));
+            final var comando = comando(op, endereco, valor);
+            final var confirmada = Objects.nonNull(this.trocar(this.getSerialPort(), comando, 1));
+            if (!confirmada) {
+                log.warn("| [serial] Escrita sem confirmação do nobreak: {}", hex(comando, comando.length));
+            }
+            return confirmada;
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();
             log.error(e.getMessage(), e);

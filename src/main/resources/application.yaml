@@ -21,9 +21,10 @@ logging:
 nobreak:
   serial-port: ${NOBREAK_PORT:/dev/ttyACM0}
   monitor-interval-seconds: ${MONITOR_INTERVAL_SECONDS:30}
+  monitor-interval-battery-seconds: ${MONITOR_INTERVAL_BATTERY_SECONDS:10}
   shutdown-delay-seconds: ${SHUTDOWN_DELAY:60}
   shutdown-enabled: ${SHUTDOWN_ENABLED:true}
-  shutdown-steps: ${SHUTDOWN_STEPS:3}
+  shutdown-after-seconds: ${SHUTDOWN_AFTER_SECONDS:60}
   critical-temperature: ${CRITICAL_TEMPERATURE:90}
 mqtt:
   enabled: ${MQTT_ENABLED:true}

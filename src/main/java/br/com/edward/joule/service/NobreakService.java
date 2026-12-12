@@ -7,9 +7,9 @@ import br.com.edward.joule.model.NobreakModel;
 public interface NobreakService {
 
     NobreakModel status();
-    void desliga();
-    void desliga(int segundos);
-    void desliga(int segundos, boolean religarAutomaticamente);
+    boolean desliga();
+    boolean desliga(int segundos);
+    boolean desliga(int segundos, boolean religarAutomaticamente);
 
     void definirSensibilidadeRede(boolean ligada);
     void alterarCorLed(int vermelho, int verde, int azul, int aleatorio);

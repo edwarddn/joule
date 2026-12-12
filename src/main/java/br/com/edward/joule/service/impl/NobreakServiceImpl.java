@@ -20,6 +20,7 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -31,6 +32,8 @@ import static br.com.edward.joule.nobreak.RagtechEasy.*;
 @RequiredArgsConstructor(onConstructor = @__(@Lazy))
 public class NobreakServiceImpl implements NobreakService {
 
+    static final int TENTATIVAS_DESLIGAMENTO = 3;
+
     private final HomeAssistantService homeAssistantService;
 
     private final MqttIntegration mqttIntegration;
@@ -40,6 +43,8 @@ public class NobreakServiceImpl implements NobreakService {
     private final JsonMapper jsonMapper;
 
     private final AtomicBoolean modeloAvisado = new AtomicBoolean(false);
+
+    private Duration pausaEntreComandos = Duration.ofMillis(200);
 
     @Value("${spring.application.version}")
     private String version;
@@ -70,33 +75,60 @@ public class NobreakServiceImpl implements NobreakService {
     }
 
     @Override
-    public void desliga() {
-        this.desliga(this.shutdownDelaySeconds);
+    public boolean desliga() {
+        return this.desliga(this.shutdownDelaySeconds);
     }
 
     @Override
-    public void desliga(final int segundos) {
-        this.desliga(segundos, true);
+    public boolean desliga(final int segundos) {
+        return this.desliga(segundos, true);
     }
 
     @Override
-    public void desliga(final int segundos, final boolean religarAutomaticamente) {
+    public boolean desliga(final int segundos, final boolean religarAutomaticamente) {
         if (segundos < 1 || segundos > 90) {
             throw new IllegalArgumentException("Tempo inválido! Use entre 1 e 90 segundos.");
         }
 
         log.warn("| INICIANDO SHUTDOWN ({}s) | Modo religar: {}", segundos, religarAutomaticamente);
 
-        final var religar = religarAutomaticamente ? this.ligar(F_AUTOSTART) : this.desligar(F_AUTOSTART);
-        if (!religar) {
-            log.error("| Nobreak não confirmou o F_AUTOSTART={}.", religarAutomaticamente ? 1 : 0);
+        for (var tentativa = 1; tentativa <= TENTATIVAS_DESLIGAMENTO; tentativa++) {
+            if (tentativa > 1) {
+                this.pausar();
+            }
+            final var timer = this.armarDesligamento(segundos, religarAutomaticamente);
+            if (Objects.nonNull(timer)) {
+                log.warn("| COMANDO CONFIRMADO! Timer do nobreak em {}s (tentativa {}/{}).", timer, tentativa, TENTATIVAS_DESLIGAMENTO);
+                return true;
+            }
+            log.warn("| Nobreak não confirmou o timer de desligamento (tentativa {}/{}).", tentativa, TENTATIVAS_DESLIGAMENTO);
         }
 
-        if (!this.serialPortIntegration.gravarByte(V_SHUTDOWNTIMER, segundos)) {
-            throw new IllegalStateException("Nobreak não confirmou o timer de desligamento (" + segundos + "s).");
-        }
+        log.error("| Nobreak NÃO armou o desligamento após {} tentativas: a saída não será cortada.", TENTATIVAS_DESLIGAMENTO);
+        return false;
+    }
 
-        log.warn("| COMANDO ENVIADO! Saída do nobreak cai em {} segundos.", segundos);
+    private Integer armarDesligamento(final int segundos, final boolean religar) {
+        if (!(religar ? this.ligar(F_AUTOSTART) : this.desligar(F_AUTOSTART))) {
+            log.warn("| Nobreak não confirmou o F_AUTOSTART={}.", religar ? 1 : 0);
+        }
+        this.pausar();
+        this.serialPortIntegration.gravarByte(V_SHUTDOWNTIMER, segundos);
+        this.pausar();
+
+        final var lido = this.serialPortIntegration.ler(V_SHUTDOWNTIMER, 1);
+        if (Objects.isNull(lido) || lido.length == 0 || (lido[0] & 0xFF) == 0) {
+            return null;
+        }
+        return lido[0] & 0xFF;
+    }
+
+    private void pausar() {
+        try {
+            Thread.sleep(this.pausaEntreComandos);
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     @Override

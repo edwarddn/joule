@@ -232,7 +232,6 @@ services:
 
       # Configuração do nobreak
       NOBREAK_PORT: /dev/ttyACM0
-      SHUTDOWN_STEPS: 2
 
       # Servidor 1: AdGuard, DNS da rede (índice 0)
       SSH_SERVERS_0_NAME: AdGuard
@@ -277,8 +276,7 @@ certificado de autoridade pública, como o do Let's Encrypt, funciona sem config
 TLS, usuário e senha trafegam em texto puro, então prefira `ssl://` se o broker estiver fora da sua
 rede local.
 
-Com `SHUTDOWN_STEPS: 2` e o intervalo padrão de 30 segundos, o desligamento começa depois de cerca
-de 1 minuto sem energia.
+Com os padrões, o desligamento começa cerca de 1 minuto depois de o Joule perceber a queda.
 
 Suba com `docker compose up -d` e acompanhe com `docker compose logs -f joule`.
 
@@ -401,16 +399,20 @@ porque não é seguro voltar a ligar com o nobreak nesse estado. Depois de resol
 | Variável                   | Padrão         | Descrição                                                                       |
 | ------------------------------------------- | --------------------------------------------------- | ------- |
 | `NOBREAK_PORT`             | `/dev/ttyACM0` | Porta serial do nobreak dentro do container. Vazio desliga o monitoramento.     |
-| `MONITOR_INTERVAL_SECONDS` | `30`           | Intervalo entre leituras de status.                                             |
+| `MONITOR_INTERVAL_SECONDS` | `30`           | Intervalo entre leituras de status com a rede normal.                           |
+| `MONITOR_INTERVAL_BATTERY_SECONDS` | `10`   | Intervalo entre leituras enquanto o nobreak está em bateria.                    |
 | `SHUTDOWN_ENABLED`         | `true`         | `false` desativa todo desligamento automático, inclusive os de emergência.      |
-| `SHUTDOWN_STEPS`           | `3`            | Quantas leituras seguidas em bateria antes de iniciar o desligamento. Mínimo 1. |
+| `SHUTDOWN_AFTER_SECONDS`   | `60`           | Segundos seguidos em bateria, contados pelo relógio, antes de iniciar o desligamento. Mínimo 1. |
 | `SHUTDOWN_DELAY`           | `60`           | Segundos entre o comando e o corte da saída do nobreak. Faixa aceita: 1 a 90.   |
 | `CRITICAL_TEMPERATURE`     | `90`           | Acima disso desliga em 30 segundos, sem religamento automático, mesmo que o nobreak não acuse sobretemperatura. |
 
-Com os padrões, a energia precisa ficar fora por cerca de 90 segundos (3 leituras a cada 30) para o
-desligamento começar, e as máquinas ainda têm 60 segundos antes de o nobreak cortar a saída. Nos
-desligamentos por falha o tempo não depende de `SHUTDOWN_STEPS`: são 30 segundos nas falhas graves e
-`SHUTDOWN_DELAY` nas do inversor e da bateria.
+Com os padrões, o Joule percebe a queda em até 30 segundos, passa a ler a cada 10 e começa o
+desligamento quando completa 60 segundos em bateria; as máquinas ainda têm 60 segundos antes de o
+nobreak cortar a saída. Se a rede voltar antes, a contagem zera. Se o nobreak parar de responder no
+meio da queda, a contagem continua. Antes de mandar o `poweroff`, o Joule relê o nobreak para
+confirmar que o corte foi armado e tenta até 3 vezes. Nos desligamentos por falha o tempo não depende
+de `SHUTDOWN_AFTER_SECONDS`: são 30 segundos nas falhas graves e `SHUTDOWN_DELAY` nas do inversor e
+da bateria.
 
 ### MQTT
 
@@ -488,7 +490,7 @@ Valores possíveis de `status_enum`, do mais grave para o mais leve:
 | `FALHA_CRITICA`       | Desliga em 30 s, sem religar.                             |
 | `BATERIA_CRITICA`     | Desliga em 30 s, sem religar.                             |
 | `FALHA`               | Desliga em `SHUTDOWN_DELAY`, sem religar.                 |
-| `EM_BATERIA`          | Conta para `SHUTDOWN_STEPS`; desliga e religa com a rede. |
+| `EM_BATERIA`          | Conta para `SHUTDOWN_AFTER_SECONDS`; desliga e religa com a rede. |
 | `AUTOTESTE`           | Nada.                                                     |
 | `CARGA_ALTA`          | Só aviso no log.                                          |
 | `REDE_INSTAVEL`       | Nada.                                                     |

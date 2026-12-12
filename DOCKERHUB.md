@@ -95,7 +95,6 @@ services:
 
       # Configuração do nobreak
       NOBREAK_PORT: /dev/ttyACM0
-      SHUTDOWN_STEPS: 2
 
       # Servidor 1: AdGuard, DNS da rede (índice 0)
       SSH_SERVERS_0_NAME: AdGuard
@@ -153,9 +152,10 @@ O Raspberry Pi não precisa de nada, ele liga sempre que recebe energia. Detalhe
 | Variável                   | Padrão                 | Descrição                                               |
 | -------------------------- | ---------------------- | ------------------------------------------------------- |
 | `NOBREAK_PORT`             | `/dev/ttyACM0`         | Porta serial do nobreak dentro do container.            |
-| `MONITOR_INTERVAL_SECONDS` | `30`                   | Intervalo entre leituras.                               |
+| `MONITOR_INTERVAL_SECONDS` | `30`                   | Intervalo entre leituras com a rede normal.             |
+| `MONITOR_INTERVAL_BATTERY_SECONDS` | `10`           | Intervalo entre leituras em bateria.                    |
 | `SHUTDOWN_ENABLED`         | `true`                 | `false` desativa todo desligamento automático.          |
-| `SHUTDOWN_STEPS`           | `3`                    | Leituras seguidas em bateria antes de desligar.         |
+| `SHUTDOWN_AFTER_SECONDS`   | `60`                   | Segundos seguidos em bateria antes de desligar.         |
 | `SHUTDOWN_DELAY`           | `60`                   | Segundos até o nobreak cortar a saída (1 a 90).         |
 | `CRITICAL_TEMPERATURE`     | `90`                   | Temperatura, em °C, que dispara desligamento em 30 s.   |
 | `MQTT_ENABLED`             | `true`                 | `false` desliga o MQTT.                                 |

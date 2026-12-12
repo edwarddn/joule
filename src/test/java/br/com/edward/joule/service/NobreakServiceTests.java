@@ -15,6 +15,7 @@ import org.mockito.InOrder;
 import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Duration;
 import java.util.HexFormat;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,11 +44,13 @@ class NobreakServiceTests {
         ReflectionTestUtils.setField(service, "criticalTemperature", 90);
         ReflectionTestUtils.setField(service, "stateTopic", STATE_TOPIC);
         ReflectionTestUtils.setField(service, "deviceId", "nobreak");
+        ReflectionTestUtils.setField(service, "pausaEntreComandos", Duration.ZERO);
         return service;
     }
 
     @BeforeEach
     void setUp() {
+        when(serial.ler(0x98, 1)).thenReturn(new byte[]{60});
         when(serial.gravarByte(anyInt(), anyInt())).thenReturn(true);
         when(serial.ligarBits(anyInt(), anyInt())).thenReturn(true);
         when(serial.desligarBits(anyInt(), anyInt())).thenReturn(true);
@@ -120,19 +123,21 @@ class NobreakServiceTests {
     }
 
     @Test
-    @DisplayName("desliga(60, true): liga o religamento automático e depois grava o timer")
+    @DisplayName("desliga(60, true): liga o religamento automático, grava o timer e relê o timer")
     void testDesligaReligando() {
-        nobreakService.desliga(60, true);
+        assertThat(nobreakService.desliga(60, true)).isTrue();
 
         final InOrder ordem = inOrder(serial);
         ordem.verify(serial).ligarBits(0x80, 0x01);
         ordem.verify(serial).gravarByte(0x98, 60);
+        ordem.verify(serial).ler(0x98, 1);
+        verify(serial, times(1)).gravarByte(0x98, 60);
     }
 
     @Test
     @DisplayName("desliga(30, false): desliga o religamento automático e grava o timer")
     void testDesligaSemReligar() {
-        nobreakService.desliga(30, false);
+        assertThat(nobreakService.desliga(30, false)).isTrue();
 
         verify(serial).desligarBits(0x80, 0x01);
         verify(serial).gravarByte(0x98, 30);
@@ -141,18 +146,98 @@ class NobreakServiceTests {
     @Test
     @DisplayName("desliga() sem argumento usa o SHUTDOWN_DELAY e religa")
     void testDesligaPadrao() {
-        nobreakService.desliga();
+        assertThat(nobreakService.desliga()).isTrue();
 
         verify(serial).ligarBits(0x80, 0x01);
         verify(serial).gravarByte(0x98, 60);
     }
 
     @Test
-    @DisplayName("Timer não confirmado pelo nobreak vira exceção, para o monitor registrar a falha")
-    void testDesligaTimerNaoConfirmado() {
+    @DisplayName("desliga() confirma pela releitura mesmo com o ack da escrita inválido")
+    void testDesligaConfirmaPelaReleitura() {
         when(serial.gravarByte(0x98, 60)).thenReturn(false);
 
-        assertThatThrownBy(() -> nobreakService.desliga(60, true)).isInstanceOf(IllegalStateException.class);
+        assertThat(nobreakService.desliga(60, true)).isTrue();
+
+        verify(serial, times(1)).gravarByte(0x98, 60);
+    }
+
+    @Test
+    @DisplayName("desliga() confirma pelo timer mesmo sem ack do F_AUTOSTART, nos dois modos")
+    void testDesligaSemAckDoAutostart() {
+        when(serial.ligarBits(0x80, 0x01)).thenReturn(false);
+        when(serial.desligarBits(0x80, 0x01)).thenReturn(false);
+
+        assertThat(nobreakService.desliga(60, true)).isTrue();
+        assertThat(nobreakService.desliga(30, false)).isTrue();
+    }
+
+    @Test
+    @DisplayName("desliga() repete a ação quando a releitura não mostra o timer armado")
+    void testDesligaRepete() {
+        when(serial.ler(0x98, 1)).thenReturn(new byte[]{0}, null, new byte[]{59});
+
+        assertThat(nobreakService.desliga(60, true)).isTrue();
+
+        verify(serial, times(3)).ligarBits(0x80, 0x01);
+        verify(serial, times(3)).gravarByte(0x98, 60);
+    }
+
+    @Test
+    @DisplayName("desliga() trata releitura vazia como não armado e tenta de novo")
+    void testDesligaReleituraVazia() {
+        when(serial.ler(0x98, 1)).thenReturn(new byte[0], new byte[]{60});
+
+        assertThat(nobreakService.desliga(60, true)).isTrue();
+
+        verify(serial, times(2)).gravarByte(0x98, 60);
+    }
+
+    @Test
+    @DisplayName("desliga() lê o timer como byte sem sinal")
+    void testDesligaTimerSemSinal() {
+        when(serial.ler(0x98, 1)).thenReturn(new byte[]{(byte) 200});
+
+        assertThat(nobreakService.desliga(60, true)).isTrue();
+    }
+
+    @Test
+    @DisplayName("desliga() devolve false depois de 3 tentativas sem confirmação, sem lançar")
+    void testDesligaNaoConfirma() {
+        when(serial.ler(0x98, 1)).thenReturn(new byte[]{0});
+
+        assertThat(nobreakService.desliga(60, true)).isFalse();
+
+        verify(serial, times(3)).gravarByte(0x98, 60);
+    }
+
+    @Test
+    @DisplayName("desliga() espera 200 ms entre os comandos")
+    void testDesligaPausaEntreComandos() {
+        ReflectionTestUtils.setField(nobreakService, "pausaEntreComandos", Duration.ofMillis(200));
+
+        final var inicio = System.nanoTime();
+        assertThat(nobreakService.desliga(60, true)).isTrue();
+
+        assertThat(Duration.ofNanos(System.nanoTime() - inicio)).isGreaterThanOrEqualTo(Duration.ofMillis(400));
+    }
+
+    @Test
+    @DisplayName("desliga() com a thread interrompida ainda manda todos os comandos")
+    void testDesligaComThreadInterrompida() {
+        ReflectionTestUtils.setField(nobreakService, "pausaEntreComandos", Duration.ofSeconds(10));
+        Thread.currentThread().interrupt();
+        try {
+            final var inicio = System.nanoTime();
+            assertThat(nobreakService.desliga(60, true)).isTrue();
+            assertThat(Duration.ofNanos(System.nanoTime() - inicio)).isLessThan(Duration.ofSeconds(5));
+        } finally {
+            Thread.interrupted();
+        }
+
+        verify(serial).ligarBits(0x80, 0x01);
+        verify(serial).gravarByte(0x98, 60);
+        verify(serial).ler(0x98, 1);
     }
 
     @Test
