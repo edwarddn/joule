@@ -6,7 +6,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.1.0</version>
+        <version>4.2.0</version>
         <relativePath/>
     </parent>
 
@@ -33,17 +33,17 @@
         <!-- Dependências -->
         <paho.version>1.2.5</paho.version>
         <jserialcomm.version>2.11.4</jserialcomm.version>
-        <sshj.version>0.40.0</sshj.version>
+        <sshj.version>0.41.2</sshj.version>
 
         <!-- Imagem (Jib) -->
-        <jib-maven-plugin.version>3.5.1</jib-maven-plugin.version>
+        <jib-maven-plugin.version>3.5.4</jib-maven-plugin.version>
         <jib-spring-boot-extension.version>0.1.0</jib-spring-boot-extension.version>
         <docker.registry>docker.io</docker.registry>
         <docker.namespace>edwarddn</docker.namespace>
 
         <!-- Tests -->
-        <maven-surefire-plugin.version>3.5.6</maven-surefire-plugin.version>
-        <jacoco.maven.plugin.version>0.8.15</jacoco.maven.plugin.version>
+        <maven-surefire-plugin.version>3.6.1</maven-surefire-plugin.version>
+        <jacoco.maven.plugin.version>0.8.16</jacoco.maven.plugin.version>
         <jacoco.min-coverage>0.7</jacoco.min-coverage>
     </properties>
 
