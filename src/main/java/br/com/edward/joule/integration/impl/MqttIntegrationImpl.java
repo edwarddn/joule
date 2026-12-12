@@ -6,10 +6,11 @@ import br.com.edward.joule.integration.MqttIntegration;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Lazy;
-import org.springframework.integration.mqtt.support.MqttHeaders;
+import org.springframework.integration.mqtt.client.support.MqttHeaders;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.json.JsonMapper;
 
 @Component
 @ConditionalOnProperty(name = "mqtt.enabled", havingValue = "true", matchIfMissing = true)
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Component;
 public class MqttIntegrationImpl implements MqttIntegration {
 
     private final MessageChannel mqttOutboundChannel;
+    private final JsonMapper jsonMapper;
 
     @Override
     public boolean ativo() {
@@ -30,8 +32,9 @@ public class MqttIntegrationImpl implements MqttIntegration {
 
     @Override
     public void publish(final String topic, final Object payload, final boolean retained) {
-        mqttOutboundChannel.send(MessageBuilder
-                .withPayload(payload)
+        final Object corpo = payload instanceof String || payload instanceof byte[] ? payload : this.jsonMapper.writeValueAsString(payload);
+        this.mqttOutboundChannel.send(MessageBuilder
+                .withPayload(corpo)
                 .setHeader(MqttHeaders.TOPIC, topic)
                 .setHeader(MqttHeaders.RETAINED, retained)
                 .build());

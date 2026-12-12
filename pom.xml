@@ -31,7 +31,6 @@
         <java.version>25</java.version>
 
         <!-- Dependências -->
-        <paho.version>1.2.5</paho.version>
         <jserialcomm.version>2.11.4</jserialcomm.version>
         <sshj.version>0.41.2</sshj.version>
 
@@ -66,12 +65,7 @@
         </dependency>
         <dependency>
             <groupId>org.springframework.integration</groupId>
-            <artifactId>spring-integration-mqtt</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.eclipse.paho</groupId>
-            <artifactId>org.eclipse.paho.client.mqttv3</artifactId>
-            <version>${paho.version}</version>
+            <artifactId>spring-integration-mqtt-client</artifactId>
         </dependency>
 
         <!-- Comunicação Serial -->
@@ -115,6 +109,16 @@
         <dependency>
             <groupId>org.springframework.integration</groupId>
             <artifactId>spring-integration-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

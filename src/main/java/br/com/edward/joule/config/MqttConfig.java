@@ -2,29 +2,30 @@
 // SPDX-FileCopyrightText: 2026 Edward
 package br.com.edward.joule.config;
 
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
+import com.hivemq.client.mqtt.MqttClientTransportConfig;
+import com.hivemq.client.mqtt.datatypes.MqttQos;
+import com.hivemq.client.mqtt.mqtt3.Mqtt3Client;
+import com.hivemq.client.mqtt.mqtt3.Mqtt3ClientBuilder;
+import com.hivemq.client.mqtt.mqtt3.message.auth.Mqtt3SimpleAuth;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.integration.annotation.ServiceActivator;
 import org.springframework.integration.channel.DirectChannel;
-import org.springframework.integration.mqtt.core.DefaultMqttPahoClientFactory;
-import org.springframework.integration.mqtt.core.MqttPahoClientFactory;
-import org.springframework.integration.mqtt.outbound.MqttPahoMessageHandler;
+import org.springframework.integration.mqtt.client.core.Mqtt3ClientManager;
+import org.springframework.integration.mqtt.client.outbound.Mqtt3MessageHandler;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessageHandler;
-import tools.jackson.databind.json.JsonMapper;
 
-import javax.net.ssl.SSLSocketFactory;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 
-@Slf4j
 @Configuration
 @ConditionalOnProperty(name = "mqtt.enabled", havingValue = "true", matchIfMissing = true)
-@RequiredArgsConstructor(onConstructor = @__(@Lazy))
 public class MqttConfig {
 
     @Value("${mqtt.broker.url}")
@@ -42,29 +43,41 @@ public class MqttConfig {
     @Value("${mqtt.state-topic}")
     private String stateTopic;
 
-    private final JsonMapper jsonMapper;
+    static Mqtt3ClientBuilder clienteMqtt(final String url, final String clientId, final String username, final String password) {
+        final var uri = URI.create(url);
+        final var esquema = Objects.requireNonNull(uri.getScheme(), "URL do broker MQTT sem esquema: " + url).toLowerCase(Locale.ROOT);
+        final var seguro = switch (esquema) {
+            case "tcp", "mqtt", "ws" -> false;
+            case "ssl", "mqtts", "wss" -> true;
+            default -> throw new IllegalArgumentException("Esquema de URL MQTT não suportado: " + esquema);
+        };
+        final var websocket = esquema.startsWith("ws");
+        final var portaPadrao = websocket ? (seguro ? 443 : 80) : (seguro ? 8883 : 1883);
+
+        var transporte = MqttClientTransportConfig.builder()
+                .serverHost(uri.getHost())
+                .serverPort(uri.getPort() > 0 ? uri.getPort() : portaPadrao)
+                .mqttConnectTimeout(10, TimeUnit.SECONDS);
+        if (seguro) {
+            transporte = transporte.sslWithDefaultConfig();
+        }
+        if (websocket) {
+            transporte = transporte.webSocketConfig().serverPath(Objects.requireNonNullElse(uri.getPath(), "").replaceFirst("^/", "")).applyWebSocketConfig();
+        }
+
+        var cliente = Mqtt3Client.builder()
+                .identifier(clientId)
+                .transportConfig(transporte.build())
+                .automaticReconnectWithDefaultConfig();
+        if (Objects.nonNull(username) && !username.isBlank()) {
+            cliente = cliente.simpleAuth(Mqtt3SimpleAuth.builder().username(username).password(Objects.requireNonNullElse(password, "").getBytes(StandardCharsets.UTF_8)).build());
+        }
+        return cliente;
+    }
 
     @Bean
-    public MqttPahoClientFactory mqttClientFactory() {
-        final var factory = new DefaultMqttPahoClientFactory();
-        final var options = new MqttConnectOptions();
-        options.setServerURIs(new String[]{this.brokerUrl});
-        options.setAutomaticReconnect(true);
-        options.setCleanSession(true);
-        options.setConnectionTimeout(10);
-
-        if (!this.username.isBlank()) {
-            options.setUserName(this.username);
-            options.setPassword(this.password.toCharArray());
-        }
-
-        // a fábrica SSL padrão só serve para ssl:// e quebra conexões tcp:// em texto puro
-        if (this.brokerUrl.startsWith("ssl://") || this.brokerUrl.startsWith("wss://")) {
-            options.setSocketFactory(SSLSocketFactory.getDefault());
-        }
-
-        factory.setConnectionOptions(options);
-        return factory;
+    public Mqtt3ClientManager mqttClientManager() {
+        return Mqtt3ClientManagerAssincrono.criar(clienteMqtt(this.brokerUrl, this.clientId, this.username, this.password));
     }
 
     @Bean
@@ -74,11 +87,11 @@ public class MqttConfig {
 
     @Bean
     @ServiceActivator(inputChannel = "mqttOutboundChannel")
-    public MessageHandler mqttOutbound() {
-        final var messageHandler = new MqttPahoMessageHandler(this.clientId + "-out", mqttClientFactory());
+    public MessageHandler mqttOutbound(final Mqtt3ClientManager mqttClientManager) {
+        final var messageHandler = new Mqtt3MessageHandler(mqttClientManager);
         messageHandler.setAsync(true);
         messageHandler.setDefaultTopic(this.stateTopic);
-        messageHandler.setConverter(new JsonMessageConverter(this.jsonMapper));
+        messageHandler.setDefaultQos(MqttQos.AT_MOST_ONCE);
         return messageHandler;
     }
 }
